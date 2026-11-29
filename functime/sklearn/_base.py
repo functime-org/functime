@@ -21,12 +21,13 @@ from functime._frame import (
     to_polars_lazy,
     validate_temporal_params,
 )
+from functime.sklearn._html_repr import _FunctimeHTMLReprMixin
 
 TemporalRegime = Literal["row_stateless", "row_stateful", "entity_reducing"]
 
 
 class _DataFrameTransformerMixin(
-    TransformerMixin, BaseEstimator, auto_wrap_output_keys=None
+    _FunctimeHTMLReprMixin, TransformerMixin, BaseEstimator, auto_wrap_output_keys=None
 ):
     feature_names_out_: tuple[str, ...]
     _sklearn_output_config: dict[str, str]
@@ -357,7 +358,7 @@ class BaseTemporalTransformer(_DataFrameTransformerMixin):
         return self._transform_frame(frame)
 
 
-class _TemporalRegressorMixin(RegressorMixin, BaseEstimator):
+class _TemporalRegressorMixin(_FunctimeHTMLReprMixin, RegressorMixin, BaseEstimator):
     time_col: str
     entity_col: str | Sequence[str] | None
 
