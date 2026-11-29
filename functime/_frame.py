@@ -4,7 +4,7 @@ import functools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import IntEnum
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 # Use narwhals.stable.v2 for API stability across versions, while keeping
 # narwhals.dependencies/typing so top-level narwhals and v1/v2 containers are all accepted.
@@ -14,6 +14,8 @@ import numpy as np
 import polars as pl
 from narwhals.typing import IntoFrame
 from typing_extensions import TypeIs
+
+type HandleUnknown = Literal["global", "identity", "null", "error"]
 
 
 class SortState(IntEnum):
@@ -152,6 +154,118 @@ class TemporalFrame:
             lf=sort_entity_time(self.lf, self.entity_cols, self.time_col),
             sort_state=SortState.ENTITY_TIME_SORTED,
         )
+
+    def group_agg(
+        self,
+        exprs: Sequence[pl.Expr],
+        *,
+        chronological: bool = False,
+        maintain_order: bool = False,
+    ) -> pl.LazyFrame:
+        target = (
+            self.sort_entity_time()
+            if chronological and self.sort_state < SortState.CHRONOLOGICAL
+            else self
+        )
+        if not target.entity_cols:
+            return target.lf.select(exprs)
+        return target.lf.group_by(
+            target.entity_cols, maintain_order=maintain_order
+        ).agg(exprs)
+
+    def join_state(
+        self,
+        stats_df: pl.DataFrame,
+        *,
+        handle_unknown: HandleUnknown = "global",
+    ) -> TemporalFrame:
+        if handle_unknown not in _VALID_HANDLE_UNKNOWN:
+            raise ValueError(
+                f"Invalid `handle_unknown`={handle_unknown!r}. Expected one of {_VALID_HANDLE_UNKNOWN}."
+            )
+        if not self.entity_cols:
+            if stats_df.height != 1:
+                raise ValueError(
+                    f"Expected 1-row state DataFrame for univariate input; got {stats_df.height} rows."
+                )
+            if stats_df.width == 0:
+                return self
+            _raise_on_state_collisions(stats_df.columns, self.columns)
+            out = self.lf.with_columns(
+                [
+                    pl.lit(stats_df.get_column(col).item(0))
+                    .cast(stats_df.schema[col])
+                    .alias(col)
+                    for col in stats_df.columns
+                ]
+            )
+            return replace(self, lf=out)
+
+        left_schema = self.lf.collect_schema()
+        left_names = list(left_schema.names())
+        right_names = list(stats_df.columns)
+        missing_keys = [col for col in self.entity_cols if col not in right_names]
+        if missing_keys:
+            raise ValueError(
+                f"State DataFrame is missing entity column(s) {missing_keys}."
+            )
+        _raise_on_state_collisions(
+            [col for col in right_names if col not in self.entity_cols], left_names
+        )
+        # Duplicate state keys would fan out input rows in the left join.
+        n_dup = stats_df.select(self.entity_cols).is_duplicated().sum()
+        if n_dup:
+            raise ValueError(
+                f"State DataFrame has {n_dup} row(s) with duplicate entity keys; expected one row per entity."
+            )
+        left = self.lf
+        right = stats_df.lazy()
+
+        join_keys = list(self.entity_cols)
+        string_casts: list[str] = []
+        for col in self.entity_cols:
+            left_dtype = left_schema[col]
+            right_dtype = stats_df.schema[col]
+            if left_dtype == right_dtype:
+                continue
+            if _is_string_like(left_dtype) and _is_string_like(right_dtype):
+                # Cast the one-row-per-entity state to the input dtype so the join runs on the
+                # input's physical codes and the input column keeps its dtype. Under strict=False
+                # a state key that is not a category of the input becomes null; such a key cannot
+                # occur in the input, so dropping it leaves the join result unchanged.
+                right = right.with_columns(pl.col(col).cast(left_dtype, strict=False))
+                string_casts.append(col)
+            elif left_dtype.is_integer() and right_dtype.is_integer():
+                key = stats_df.get_column(col)
+                # Out-of-range keys would become null under strict=False and silently drop out of the join.
+                if key.cast(left_dtype, strict=False).null_count() > key.null_count():
+                    raise TypeError(
+                        f"State keys in entity column {col!r} ({right_dtype}) do not fit the input dtype {left_dtype}."
+                    )
+                right = right.with_columns(pl.col(col).cast(left_dtype))
+            else:
+                raise TypeError(
+                    f"Incompatible dtypes for entity column {col!r}: input has {left_dtype}, state has {right_dtype}."
+                )
+
+        if string_casts:
+            right = right.drop_nulls(string_casts)
+
+        if handle_unknown == "error":
+            unseen = (
+                left.select(join_keys)
+                .unique()
+                .join(right.select(join_keys), on=join_keys, how="anti")
+                .collect()
+            )
+            if unseen.height > 0:
+                sample = unseen.head(5).rows()
+                raise ValueError(
+                    f"Found {unseen.height} unseen entity key(s) not present in fitted state (showing up to 5): {sample}."
+                )
+
+        joined = left.join(right, on=join_keys, how="left", maintain_order="left")
+        return replace(self, lf=joined)
 
     def collect(self) -> pl.DataFrame:
         return self.lf.collect()
@@ -363,6 +477,9 @@ def clean_float_expr(col: str) -> pl.Expr:
     return pl.col(col).cast(pl.Float64).fill_nan(None)
 
 
+_VALID_HANDLE_UNKNOWN: tuple[str, ...] = ("global", "identity", "null", "error")
+
+
 def _is_string_like(dtype: pl.DataType) -> bool:
     # isinstance, not ==: a Categorical with a named pl.Categories namespace compares unequal to pl.Categorical.
     return dtype == pl.String or isinstance(dtype, (pl.Categorical, pl.Enum))
@@ -370,6 +487,16 @@ def _is_string_like(dtype: pl.DataType) -> bool:
 
 def _is_supported_entity_dtype(dtype: pl.DataType) -> bool:
     return _is_string_like(dtype) or dtype.is_integer()
+
+
+def _raise_on_state_collisions(
+    state_cols: Sequence[str], input_cols: Sequence[str]
+) -> None:
+    clashes = [col for col in state_cols if col in input_cols]
+    if clashes:
+        raise ValueError(
+            f"State column(s) {clashes} already exist in the input; rename them to avoid overwriting data."
+        )
 
 
 def _validate_schema_and_targets(
