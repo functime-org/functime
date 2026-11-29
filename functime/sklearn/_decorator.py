@@ -3,7 +3,9 @@ from __future__ import annotations
 import importlib
 import inspect
 from collections.abc import Callable
-from typing import Any, TypeVar, get_origin
+from typing import Any, TypeVar, cast, get_origin
+
+import polars as pl
 
 from functime._frame import TemporalFrame, TemporalTransformSpec
 from functime.sklearn._base import BaseTemporalTransformer
@@ -18,17 +20,20 @@ _BASE_PARAM_NAMES: frozenset[str] = frozenset({"time_col", "entity_col", "column
 
 
 def sklearn_transformer(
-    target: Callable[..., Any],
+    target: Callable[..., Any] | type[Any],
 ) -> Callable[[type[_T]], type[_T]]:
-    """Wrap a stateless ``@temporal_transform`` function as a sklearn estimator.
+    """Wrap a stateless transform or stateful core class as a sklearn estimator.
 
-    Binds a ``@temporal_transform`` expression function onto a
-    ``BaseTemporalTransformer`` subclass in place.
+    Binds either a ``@temporal_transform`` expression function or a pure-Polars
+    stateful core class implementing ``fit`` and ``transform`` (and optionally
+    ``inverse_transform``) onto a ``BaseTemporalTransformer`` subclass in
+    place.
 
     Parameters
     ----------
-    target : callable
-        A function decorated with ``@temporal_transform``.
+    target : callable or type
+        Either a function decorated with ``@temporal_transform`` or a pure
+        Polars stateful class exposing ``fit`` and ``transform`` methods.
 
     Returns
     -------
@@ -48,11 +53,19 @@ def sklearn_transformer(
         all_params, extra_param_names = _extract_params(cls)
 
         spec = getattr(target, "_temporal_spec", None)
-        if not isinstance(spec, TemporalTransformSpec):
+        if isinstance(spec, TemporalTransformSpec):
+            _wire_stateless_transform(cls, spec, extra_param_names)
+        elif (
+            isinstance(target, type)
+            and callable(getattr(target, "fit", None))
+            and callable(getattr(target, "transform", None))
+        ):
+            _wire_stateful_transform(cls, target, extra_param_names)
+        else:
             raise TypeError(
-                "@sklearn_transformer target must be a @temporal_transform function."
+                "@sklearn_transformer target must be a @temporal_transform function "
+                "or a stateful class defining `fit` and `transform`."
             )
-        _wire_stateless_transform(cls, spec, extra_param_names)
 
         cls.__init__ = _build_init(cls, all_params)  # type: ignore[method-assign]
         return cls
@@ -278,3 +291,122 @@ def _wire_stateless_transform(
         cls._fit_frame = _fit_frame  # type: ignore[method-assign]
     if "_fit_transform_frame" not in cls.__dict__:
         cls._fit_transform_frame = _fit_transform_frame  # type: ignore[method-assign]
+
+
+def _wire_stateful_transform(
+    cls: type[BaseTemporalTransformer],
+    core_cls: type[Any],
+    extra_param_names: tuple[str, ...],
+) -> None:
+    if core_cls.__init__ is object.__init__:
+        if extra_param_names:
+            raise TypeError(
+                f"{cls.__name__} declares parameter(s) {list(extra_param_names)} "
+                f"not accepted by {core_cls.__name__}.__init__()."
+            )
+    else:
+        init_sig = inspect.signature(core_cls.__init__)
+        init_params = list(init_sig.parameters.values())
+        ignored = frozenset({init_params[0].name}) if init_params else frozenset()
+        _validate_extra_params_against_signature(
+            cls,
+            extra_param_names,
+            init_sig,
+            ignored_params=ignored,
+            target_label=f"{core_cls.__name__}.__init__()",
+        )
+
+    fit_sig = inspect.signature(core_cls.fit)
+    fit_params = fit_sig.parameters
+    fit_has_varkw = any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in fit_params.values()
+    )
+    accepts_time = "time_col" in fit_params or fit_has_varkw
+    accepts_entity = "entity_col" in fit_params or fit_has_varkw
+    accepts_columns = "columns" in fit_params or fit_has_varkw
+    accepts_y = "y" in fit_params or fit_has_varkw
+
+    if "_temporal_regime" not in cls.__dict__:
+        cls._temporal_regime = getattr(core_cls, "_temporal_regime", "row_stateful")
+    # hasattr (not core_cls.__dict__) so flags inherited from a core base class are honoured.
+    if "_allow_null_time" not in cls.__dict__ and hasattr(core_cls, "_allow_null_time"):
+        cls._allow_null_time = bool(core_cls._allow_null_time)
+    if "_allow_null_entity" not in cls.__dict__ and hasattr(
+        core_cls, "_allow_null_entity"
+    ):
+        cls._allow_null_entity = bool(core_cls._allow_null_entity)
+
+    def _fit_core(
+        self: BaseTemporalTransformer, frame: TemporalFrame, y: Any = None
+    ) -> Any:
+        init_kwargs = {name: getattr(self, name) for name in extra_param_names}
+        core = core_cls(**init_kwargs)
+        fit_kwargs: dict[str, Any] = {}
+        if accepts_time:
+            fit_kwargs["time_col"] = frame.time_col
+        if accepts_entity:
+            fit_kwargs["entity_col"] = frame.entity_cols or None
+        if accepts_columns:
+            fit_kwargs["columns"] = frame.target_cols
+        if accepts_y:
+            fit_kwargs["y"] = y
+        fitted = core.fit(frame, **fit_kwargs)
+        resolved = core if fitted is None else fitted
+        self._core_ = resolved  # type: ignore[attr-defined]
+        return resolved
+
+    def _fit_frame(
+        self: BaseTemporalTransformer, frame: TemporalFrame, y: Any = None
+    ) -> None:
+        fitted = _fit_core(self, frame, y)
+        names = getattr(fitted, "feature_names_out", None)
+        if names is not None:
+            self.feature_names_out_ = tuple(names)
+        else:
+            out = self._transform_frame(frame)
+            self.feature_names_out_ = tuple(out.lf.collect_schema().names())
+
+    def _transform_frame(
+        self: BaseTemporalTransformer, frame: TemporalFrame
+    ) -> TemporalFrame:
+        core = cast(Any, self)._core_
+        return _to_temporal_frame(frame, core.transform(frame))
+
+    def _fit_transform_frame(
+        self: BaseTemporalTransformer, frame: TemporalFrame, y: Any = None
+    ) -> TemporalFrame:
+        _fit_core(self, frame, y)
+        return self._transform_frame(frame)
+
+    if "_fit_frame" not in cls.__dict__:
+        cls._fit_frame = _fit_frame  # type: ignore[method-assign]
+    if "_transform_frame" not in cls.__dict__:
+        cls._transform_frame = _transform_frame  # type: ignore[method-assign]
+    if "_fit_transform_frame" not in cls.__dict__:
+        cls._fit_transform_frame = _fit_transform_frame  # type: ignore[method-assign]
+
+    if (
+        callable(getattr(core_cls, "inverse_transform", None))
+        and "_inverse_transform_frame" not in cls.__dict__
+    ):
+
+        def _inverse_transform_frame(
+            self: BaseTemporalTransformer, frame: TemporalFrame
+        ) -> TemporalFrame:
+            core = cast(Any, self)._core_
+            return _to_temporal_frame(frame, core.inverse_transform(frame))
+
+        cls._inverse_transform_frame = _inverse_transform_frame  # type: ignore[method-assign]
+
+
+def _to_temporal_frame(frame: TemporalFrame, result: Any) -> TemporalFrame:
+    if isinstance(result, TemporalFrame):
+        return result
+    if isinstance(result, pl.LazyFrame):
+        return frame.with_lazy(result, preserves_order=False)
+    if isinstance(result, pl.DataFrame):
+        return frame.with_lazy(result.lazy(), preserves_order=False)
+    raise TypeError(
+        "Core transformer methods must return a TemporalFrame, pl.LazyFrame, "
+        f"or pl.DataFrame; got {type(result).__name__}."
+    )

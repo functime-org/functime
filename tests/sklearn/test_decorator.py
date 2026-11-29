@@ -1,17 +1,22 @@
 from __future__ import annotations
 
+import pickle
 from collections.abc import Sequence
 from datetime import date
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
+import pandas as pd
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
+from sklearn import clone
 from sklearn.compose import ColumnTransformer
+from sklearn.exceptions import NotFittedError
 from sklearn.pipeline import Pipeline
 from sklearn.utils import estimator_html_repr
 from sklearn.utils.estimator_checks import parametrize_with_checks
 
-from functime._frame import TemporalFrame, temporal_transform
+from functime._frame import HandleUnknown, TemporalFrame, temporal_transform
 from functime.sklearn import BaseTemporalTransformer, sklearn_transformer
 from tests.sklearn.test_estimator_contracts import (
     _TRANSFORMER_ONLY_NUMPY_CHECKS,
@@ -81,6 +86,164 @@ class _YearTransformer(BaseTemporalTransformer):
     """Extract calendar year from the temporal column."""
 
 
+class _ScalerCore:
+    def __init__(
+        self,
+        *,
+        with_mean: bool = True,
+        with_std: bool = True,
+        handle_unknown: HandleUnknown = "global",
+    ) -> None:
+        self.with_mean = with_mean
+        self.with_std = with_std
+        self.handle_unknown = handle_unknown
+
+    def fit(
+        self,
+        data: TemporalFrame | Any,
+        *,
+        time_col: str = "time",
+        entity_col: str | Sequence[str] | None = None,
+        columns: Sequence[str] | None = None,
+    ) -> Self:
+        frame = TemporalFrame.parse(
+            data, time_col=time_col, entity_col=entity_col, columns=columns
+        )
+        self._time_col = frame.time_col
+        self._entity_col = frame.entity_cols or None
+        self._target_cols = frame.target_cols
+
+        agg_exprs = [
+            expr
+            for col in frame.target_cols
+            for expr in (
+                pl.col(col).mean().alias(f"__mean_{col}"),
+                pl.col(col).std(ddof=0).alias(f"__std_{col}"),
+            )
+        ]
+        self._state_df = frame.group_agg(agg_exprs).collect()
+        self._global_df = frame.lf.select(agg_exprs).collect()
+        return self
+
+    def transform(self, data: TemporalFrame | Any) -> pl.LazyFrame:
+        frame = self._parse_transform_frame(data)
+        joined = frame.join_state(self._state_df, handle_unknown=self.handle_unknown)
+        exprs = [self._scale_expr(col) for col in self._target_cols]
+        drop_cols = [
+            name
+            for col in self._target_cols
+            for name in (f"__mean_{col}", f"__std_{col}")
+        ]
+        return joined.lf.with_columns(exprs).drop(drop_cols)
+
+    def inverse_transform(self, data: TemporalFrame | Any) -> pl.LazyFrame:
+        frame = self._parse_transform_frame(data)
+        joined = frame.join_state(self._state_df, handle_unknown=self.handle_unknown)
+        exprs = [self._unscale_expr(col) for col in self._target_cols]
+        drop_cols = [
+            name
+            for col in self._target_cols
+            for name in (f"__mean_{col}", f"__std_{col}")
+        ]
+        return joined.lf.with_columns(exprs).drop(drop_cols)
+
+    def _parse_transform_frame(self, data: TemporalFrame | Any) -> TemporalFrame:
+        return TemporalFrame.parse(
+            data,
+            time_col=self._time_col,
+            entity_col=self._entity_col,
+            columns=self._target_cols,
+        )
+
+    def _stat_expr(self, prefix: str, col: str, default: float) -> pl.Expr:
+        stat = pl.col(f"{prefix}_{col}")
+        if self.handle_unknown == "global":
+            fallback = float(self._global_df.get_column(f"{prefix}_{col}").item(0))
+            return stat.fill_null(fallback)
+        if self.handle_unknown == "identity":
+            return stat.fill_null(default)
+        return stat
+
+    def _scale_expr(self, col: str) -> pl.Expr:
+        expr = pl.col(col)
+        if self.with_mean:
+            expr = expr - self._stat_expr("__mean", col, 0.0)
+        if self.with_std:
+            std = self._stat_expr("__std", col, 1.0)
+            safe_std = pl.when(std == 0.0).then(1.0).otherwise(std)
+            expr = expr / safe_std
+        return expr.alias(col)
+
+    def _unscale_expr(self, col: str) -> pl.Expr:
+        expr = pl.col(col)
+        if self.with_std:
+            std = self._stat_expr("__std", col, 1.0)
+            safe_std = pl.when(std == 0.0).then(1.0).otherwise(std)
+            expr = expr * safe_std
+        if self.with_mean:
+            expr = expr + self._stat_expr("__mean", col, 0.0)
+        return expr.alias(col)
+
+
+@sklearn_transformer(_ScalerCore)
+class _StandardScaler(BaseTemporalTransformer):
+    """Standardize target columns per entity or globally."""
+
+    with_mean: bool = True
+    with_std: bool = True
+    handle_unknown: HandleUnknown = "global"
+
+
+class _MeanCenterCore:
+    def fit(self, data: TemporalFrame, *, columns: Sequence[str]) -> Self:
+        self._means = {
+            col: float(data.lf.select(pl.col(col).mean()).collect().item())
+            for col in columns
+        }
+        return self
+
+    def transform(self, data: TemporalFrame) -> pl.LazyFrame:
+        return data.lf.with_columns(
+            [(pl.col(col) - mean).alias(col) for col, mean in self._means.items()]
+        )
+
+
+@sklearn_transformer(_MeanCenterCore)
+class _MeanCenterTransformer(BaseTemporalTransformer):
+    """Subtract training column means without inverse support."""
+
+
+class _SpyCore:
+    fit_calls: ClassVar[int] = 0
+    transform_calls: ClassVar[int] = 0
+
+    @classmethod
+    def reset_counts(cls) -> None:
+        cls.fit_calls = 0
+        cls.transform_calls = 0
+
+    def __init__(self, shift: float = 1.0) -> None:
+        self.shift = shift
+
+    def fit(self, data: TemporalFrame) -> Self:
+        _SpyCore.fit_calls += 1
+        self._cols = data.target_cols
+        return self
+
+    def transform(self, data: TemporalFrame) -> pl.LazyFrame:
+        _SpyCore.transform_calls += 1
+        return data.lf.with_columns(
+            [(pl.col(col) + self.shift).alias(col) for col in self._cols]
+        )
+
+
+@sklearn_transformer(_SpyCore)
+class _SpyTransformer(BaseTemporalTransformer):
+    """Spy transformer verifying single-pass fit_transform execution."""
+
+    shift: float = 1.0
+
+
 def _sample_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     df_panel = pl.DataFrame(
         {
@@ -105,6 +268,8 @@ def _sample_frames() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     [
         _LogTransformer(time_col="time", entity_col="id"),
         _LagTransformer(time_col="time", entity_col="id"),
+        _StandardScaler(time_col="time", entity_col="id"),
+        _MeanCenterTransformer(time_col="time", entity_col="id"),
     ],
     expected_failed_checks=lambda _est: _TRANSFORMER_ONLY_NUMPY_CHECKS,
 )
@@ -117,6 +282,8 @@ def test_decorated_sklearn_estimator_checks(estimator: Any, check: Any) -> None:
     [
         _LogTransformer(time_col="time", entity_col="id", offset=1.0),
         _LagTransformer(time_col="time", entity_col="id", lag=1),
+        _StandardScaler(time_col="time", entity_col="id"),
+        _MeanCenterTransformer(time_col="time", entity_col="id"),
     ],
 )
 def test_decorated_transformer_contracts_suite(
@@ -203,6 +370,7 @@ def test_pep681_construction_pipeline_column_transformer_and_html_repr() -> None
         [
             ("log", _LogTransformer(time_col="time", entity_col="id", offset=1.0)),
             ("lag", _LagTransformer(time_col="time", entity_col="id", lag=1)),
+            ("scale", _StandardScaler(time_col="time", entity_col="id")),
         ]
     )
     out = pipe.fit_transform(df_panel)
@@ -223,6 +391,90 @@ def test_pep681_construction_pipeline_column_transformer_and_html_repr() -> None
     unfitted_html = estimator_html_repr(est_pos)
     assert "_LogTransformer" in unfitted_html
     assert "Pipeline" in estimator_html_repr(pipe.fit(df_panel))
+
+
+def test_stateful_inverse_transform_single_pass_and_handle_unknown() -> None:
+    df = pl.DataFrame(
+        {
+            "id": ["a", "a", "b", "b"],
+            "time": [1, 2, 1, 2],
+            "y": [10.0, 20.0, 100.0, 200.0],
+        }
+    )
+
+    scaler = _StandardScaler(time_col="time", entity_col="id")
+    center = _MeanCenterTransformer(time_col="time", entity_col="id")
+    assert hasattr(scaler, "inverse_transform")
+    assert not hasattr(center, "inverse_transform")
+
+    with pytest.raises(NotFittedError):
+        scaler.inverse_transform(df)
+
+    scaled = scaler.fit_transform(df)
+    reconstructed = scaler.inverse_transform(scaled)
+    assert isinstance(reconstructed, pl.DataFrame)
+    assert_frame_equal(reconstructed, df)
+
+    # Pickle and clone preserve stateful fit and inverse_transform.
+    restored = pickle.loads(pickle.dumps(scaler))
+    assert_frame_equal(restored.inverse_transform(scaled), df)
+    assert clone(scaler).get_params() == scaler.get_params()
+
+    # Pandas MultiIndex round-trip on inverse_transform + Pipeline inverse_transform.
+    pd_df = df.to_pandas()
+    pd_df.index = pd.MultiIndex.from_arrays(
+        [["g", "g", "h", "h"], [0, 1, 0, 1]], names=["grp", "row"]
+    )
+    pipe = Pipeline(
+        [("scale", _StandardScaler(time_col="time", entity_col="id"))]
+    ).set_output(transform="pandas")
+    assert hasattr(pipe, "inverse_transform")
+    pipe_scaled = pipe.fit_transform(pd_df)
+    assert isinstance(pipe_scaled, pd.DataFrame)
+    pipe_inv = pipe.inverse_transform(pipe_scaled)
+    assert isinstance(pipe_inv, pd.DataFrame)
+    assert pipe_inv.index.equals(pd_df.index)
+    assert pipe_inv["y"].tolist() == pytest.approx([10.0, 20.0, 100.0, 200.0])
+
+    # handle_unknown policies on unseen entity "c".
+    df_unseen = pl.DataFrame({"id": ["c"], "time": [1], "y": [165.0]})
+    out_global = (
+        _StandardScaler(entity_col="id", handle_unknown="global")
+        .fit(df)
+        .transform(df_unseen)
+    )
+    global_mean = (10.0 + 20.0 + 100.0 + 200.0) / 4.0
+    global_std = pl.Series([10.0, 20.0, 100.0, 200.0]).std(ddof=0)
+    assert global_std is not None
+    assert out_global.get_column("y").item(0) == pytest.approx(
+        (165.0 - global_mean) / float(global_std)
+    )
+
+    out_identity = (
+        _StandardScaler(entity_col="id", handle_unknown="identity")
+        .fit(df)
+        .transform(df_unseen)
+    )
+    assert out_identity.get_column("y").item(0) == pytest.approx(165.0)
+
+    out_null = (
+        _StandardScaler(entity_col="id", handle_unknown="null")
+        .fit(df)
+        .transform(df_unseen)
+    )
+    assert out_null.get_column("y").item(0) is None
+
+    err_scaler = _StandardScaler(entity_col="id", handle_unknown="error").fit(df)
+    with pytest.raises(ValueError, match="unseen entity"):
+        err_scaler.transform(df_unseen)
+
+    # Single-pass fit_transform verification.
+    _SpyCore.reset_counts()
+    spy = _SpyTransformer(time_col="time", entity_col="id", shift=2.0)
+    out_spy = spy.fit_transform(df)
+    assert _SpyCore.fit_calls == 1
+    assert _SpyCore.transform_calls == 1
+    assert out_spy.get_column("y").to_list() == [12.0, 22.0, 102.0, 202.0]
 
 
 def test_decorator_validation_errors() -> None:
@@ -253,6 +505,16 @@ def test_decorator_validation_errors() -> None:
         class _BadTargetFn(BaseTemporalTransformer):
             pass
 
+    with pytest.raises(TypeError, match="fit"):
+
+        class _NoFit:
+            def transform(self, data: Any) -> pl.LazyFrame:
+                return data
+
+        @sklearn_transformer(_NoFit)
+        class _BadTargetCls(BaseTemporalTransformer):
+            pass
+
     with pytest.raises(TypeError, match="not accepted"):
 
         @sklearn_transformer(_log_transform)
@@ -268,6 +530,35 @@ def test_decorator_validation_errors() -> None:
         @sklearn_transformer(_req_op)
         class _MissingRequiredExpr(BaseTemporalTransformer):
             pass
+
+    class _ReqCore:
+        def __init__(self, *, window: int) -> None:
+            self.window = window
+
+        def fit(self, data: TemporalFrame) -> Self:
+            return self
+
+        def transform(self, data: TemporalFrame) -> pl.LazyFrame:
+            return data.lf
+
+    with pytest.raises(TypeError, match="missing required"):
+
+        @sklearn_transformer(_ReqCore)
+        class _MissingRequiredCore(BaseTemporalTransformer):
+            pass
+
+    with pytest.raises(TypeError, match="not accepted"):
+
+        class _BareCore:
+            def fit(self, data: TemporalFrame) -> Self:
+                return self
+
+            def transform(self, data: TemporalFrame) -> pl.LazyFrame:
+                return data.lf
+
+        @sklearn_transformer(_BareCore)
+        class _ExtraForBareCore(BaseTemporalTransformer):
+            window: int = 3
 
     with pytest.raises(TypeError, match="default value"):
 
