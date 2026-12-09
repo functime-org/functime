@@ -15,7 +15,7 @@
 ---
 **functime** is a powerful [Python library](https://pypi.org/project/functime/) for production-ready **global forecasting** and **time-series feature extraction** on **large panel datasets**.
 
-**functime** also comes with time-series [preprocessing](https://functime-org.github.io/functime/api-reference/preprocessing/) (box-cox, differencing etc), cross-validation [splitters](https://functime-org.github.io/functime/api-reference/cross-validation/) (expanding and sliding window), and forecast [metrics](https://functime-org.github.io/functime/api-reference/metrics/) (MASE, SMAPE etc). All optimized as [lazy Polars](https://docs.pola.rs/user-guide/lazy/using/) transforms.
+**functime** also comes with time-series [preprocessing](https://functime-org.github.io/functime/reference/#preprocessing) (box-cox, differencing etc), cross-validation [splitters](https://functime-org.github.io/functime/reference/#cross-validation) (expanding and sliding window), and forecast [metrics](https://functime-org.github.io/functime/reference/#metrics) (MASE, SMAPE etc). All optimized as [lazy Polars](https://docs.pola.rs/user-guide/lazy/using/) transforms.
 
 Join us on [Discord](https://discord.com/invite/JKMrZKjEwN)!
 
@@ -101,11 +101,11 @@ forecaster.fit(y=y_train, X=X_train)
 y_pred = forecaster.predict(fh=3, X=X_future)
 ```
 
-View the full walkthrough on forecasting [here](https://functime-org.github.io/functime/user-guide/forecasting/).
+View the full walkthrough on forecasting [here](https://functime-org.github.io/functime/user-guide/forecasting.html).
 
 ### Feature Extraction
 
-`functime` comes with over 100+ [time-series feature extractors](https://functime-org.github.io/functime/user-guide/feature-extraction/).
+`functime` comes with over 100+ [time-series feature extractors](https://functime-org.github.io/functime/user-guide/feature-extraction.html).
 Every feature is easily accessible via `functime`'s custom `ts` (time-series) namespace, which works with any `Polars` Series or expression. To register the custom `ts` `Polars` namespace, you must first import `functime` in your module.
 
 To register the custom `ts` `Polars` namespace, you must first import `functime`!
