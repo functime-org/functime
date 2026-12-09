@@ -19,10 +19,6 @@ logo:
   dark: assets/logo.png
   show_title: true
 
-announcement:
-  content: 🚀 Join our Discord for more time-series ML tips and help!
-  url: https://discord.com/invite/JKMrZKjEwN
-
 include_in_header:
   # Google Analytics
   - |

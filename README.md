@@ -8,7 +8,6 @@
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![GitHub Run Quickstart](https://github.com/functime-org/functime/actions/workflows/quickstart.yml/badge.svg)](https://github.com/functime-org/functime/actions/workflows/quickstart.yml)
-[![Discord](https://img.shields.io/discord/1145819725276917782)](https://discord.com/invite/JKMrZKjEwN)
 
 </div>
 
@@ -16,8 +15,6 @@
 **functime** is a powerful [Python library](https://pypi.org/project/functime/) for production-ready **global forecasting** and **time-series feature extraction** on **large panel datasets**.
 
 **functime** also comes with time-series [preprocessing](https://functime-org.github.io/functime/reference/#preprocessing) (box-cox, differencing etc), cross-validation [splitters](https://functime-org.github.io/functime/reference/#cross-validation) (expanding and sliding window), and forecast [metrics](https://functime-org.github.io/functime/reference/#metrics) (MASE, SMAPE etc). All optimized as [lazy Polars](https://docs.pola.rs/user-guide/lazy/using/) transforms.
-
-Join us on [Discord](https://discord.com/invite/JKMrZKjEwN)!
 
 ## Highlights
 - **Fast:** Forecast and extract features (e.g. tsfresh, Catch22) across 100,000 time series in seconds *on your laptop*
