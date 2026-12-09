@@ -44,6 +44,12 @@ user_guide:
       - feature-extraction.qmd
       - seasonality.qmd
 
+# The numeric prefixes on the notebooks set their order and are dropped from the URLs
+sections:
+  - title: Tutorials
+    dir: notebooks
+    navbar_after: User Guide
+
 reference:
   # Forecasters use bare names, as imported from `functime.forecasting`. Those
   # that share a name with their submodule are scoped to that submodule, since
