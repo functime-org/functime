@@ -43,6 +43,9 @@ user_guide:
       - preprocessing.qmd
       - feature-extraction.qmd
       - seasonality.qmd
+  - section: Developer Guide
+    contents:
+      - extending.qmd
 
 # The numeric prefixes on the notebooks set their order and are dropped from the URLs
 sections:
