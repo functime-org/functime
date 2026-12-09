@@ -314,6 +314,10 @@ venv.bak/
 # mkdocs documentation
 /site
 
+# Great Docs build output
+docs/_quarto/
+docs/_site/
+
 # mypy
 .mypy_cache/
 .dmypy.json
