@@ -78,10 +78,6 @@ doc = [
   # From main until a release supports Quarto 2 (`GREAT_DOCS_QUARTO=q2`)
   "great-docs @ git+https://github.com/posit-dev/great-docs.git@main",
   "jupyterlab",
-  "mkdocs",
-  "mkdocs-jupyter",
-  "mkdocs-material",
-  "mkdocstrings-python",
 ]
 test = [
   "pandas",
