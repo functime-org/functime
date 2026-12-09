@@ -1,0 +1,249 @@
+# Great Docs Configuration
+# See https://posit-dev.github.io/great-docs/user-guide/configuration.html
+#
+# Only settings that differ from the defaults are listed here. Run
+# `great-docs config` to see every option with its documentation.
+
+parser: numpy
+
+# Static analysis avoids importing the compiled Rust extension at build time
+dynamic: false
+
+repo: https://github.com/functime-org/functime
+site_url: https://functime-org.github.io/functime/
+
+# The logos are in `assets/`, the folder Great Docs publishes whole, since Quarto 2
+# does not publish images that only the homepage hero references
+logo:
+  light: assets/logo_dark.png
+  dark: assets/logo.png
+  show_title: true
+
+authors:
+  - name: Luca Baggi
+    role: Maintainer
+  - name: Chris Lo
+    role: Author
+    email: chris@functime.ai
+  - name: Daryl Lim
+    role: Author
+    email: daryl@functime.ai
+  - name: Mathieu Cayssol
+    role: Author
+    email: mathieu.cayssol@gmail.com
+
+user_guide:
+  - section: Get Started
+    contents:
+      - overview.qmd
+      - installation.qmd
+  - section: User Guide
+    contents:
+      - forecasting.qmd
+      - preprocessing.qmd
+      - feature-extraction.qmd
+      - seasonality.qmd
+
+reference:
+  # Forecasters use bare names, as imported from `functime.forecasting`. Those
+  # that share a name with their submodule are scoped to that submodule, since
+  # the submodule otherwise shadows the function.
+  - title: Forecasting
+    desc: >
+      Global forecasters, imported from `functime.forecasting`. Every forecaster
+      implements the `Forecaster` API.
+    contents:
+      - name: Forecaster
+        package: functime.base
+      - name: linear_model
+        package: functime.forecasting
+      - name: lasso
+        package: functime.forecasting
+      - name: lasso_cv
+        package: functime.forecasting
+      - name: ridge
+        package: functime.forecasting
+      - name: ridge_cv
+        package: functime.forecasting
+      - name: elastic_net
+        package: functime.forecasting
+      - name: elastic_net_cv
+        package: functime.forecasting
+      - name: knn
+        package: functime.forecasting.knn
+      - name: lightgbm
+        package: functime.forecasting.lightgbm
+      - name: xgboost
+        package: functime.forecasting.xgboost
+      - name: catboost
+        package: functime.forecasting.catboost
+      - name: ann
+        package: functime.forecasting
+      - name: censored_model
+        package: functime.forecasting
+      - name: zero_inflated_model
+        package: functime.forecasting
+      - name: elite
+        package: functime.forecasting.elite
+      - name: naive
+        package: functime.forecasting.naive
+      - name: snaive
+        package: functime.forecasting.snaive
+
+  - title: Preprocessing
+    desc: Lazy, parallel time-series transformations for panel data.
+    contents:
+      - name: Transformer
+        package: functime.base
+      - preprocessing.boxcox
+      - preprocessing.coerce_dtypes
+      - preprocessing.deseasonalize_fourier
+      - preprocessing.detrend
+      - preprocessing.diff
+      - preprocessing.fractional_diff
+      - preprocessing.impute
+      - preprocessing.lag
+      - preprocessing.log1p
+      - preprocessing.one_hot_encode
+      - preprocessing.reindex
+      - preprocessing.resample
+      - preprocessing.roll
+      - preprocessing.scale
+      - preprocessing.time_to_arange
+      - preprocessing.trim
+      - preprocessing.yeojohnson
+
+  - title: Feature Extraction
+    desc: >
+      Time-series feature extractors. Each one is also available on Polars
+      expressions through the `ts` namespace.
+    contents:
+      - feature_extractors.absolute_energy
+      - feature_extractors.absolute_maximum
+      - feature_extractors.absolute_sum_of_changes
+      - feature_extractors.approximate_entropy
+      - feature_extractors.augmented_dickey_fuller
+      - feature_extractors.autocorrelation
+      - feature_extractors.autoregressive_coefficients
+      - feature_extractors.benford_correlation
+      - feature_extractors.binned_entropy
+      - feature_extractors.c3
+      - feature_extractors.change_quantiles
+      - feature_extractors.cid_ce
+      - feature_extractors.count_above
+      - feature_extractors.count_above_mean
+      - feature_extractors.count_below
+      - feature_extractors.count_below_mean
+      - feature_extractors.cwt_coefficients
+      - feature_extractors.energy_ratios
+      - feature_extractors.fft_coefficients
+      - feature_extractors.first_location_of_maximum
+      - feature_extractors.first_location_of_minimum
+      - feature_extractors.fourier_entropy
+      - feature_extractors.friedrich_coefficients
+      - feature_extractors.harmonic_mean
+      - feature_extractors.has_duplicate
+      - feature_extractors.has_duplicate_max
+      - feature_extractors.has_duplicate_min
+      - feature_extractors.index_mass_quantile
+      - feature_extractors.large_standard_deviation
+      - feature_extractors.last_location_of_maximum
+      - feature_extractors.last_location_of_minimum
+      - feature_extractors.lempel_ziv_complexity
+      - feature_extractors.linear_trend
+      - feature_extractors.longest_losing_streak
+      - feature_extractors.longest_streak_above
+      - feature_extractors.longest_streak_above_mean
+      - feature_extractors.longest_streak_below
+      - feature_extractors.longest_streak_below_mean
+      - feature_extractors.longest_winning_streak
+      - feature_extractors.max_abs_change
+      - feature_extractors.mean_abs_change
+      - feature_extractors.mean_change
+      - feature_extractors.mean_n_absolute_max
+      - feature_extractors.mean_second_derivative_central
+      - feature_extractors.number_crossings
+      - feature_extractors.number_cwt_peaks
+      - feature_extractors.number_peaks
+      - feature_extractors.percent_reoccurring_points
+      - feature_extractors.percent_reoccurring_values
+      - feature_extractors.permutation_entropy
+      - feature_extractors.range_change
+      - feature_extractors.range_count
+      - feature_extractors.range_over_mean
+      - feature_extractors.ratio_beyond_r_sigma
+      - feature_extractors.ratio_n_unique_to_length
+      - feature_extractors.root_mean_square
+      - feature_extractors.sample_entropy
+      - feature_extractors.spkt_welch_density
+      - feature_extractors.streak_length_stats
+      - feature_extractors.sum_reoccurring_points
+      - feature_extractors.sum_reoccurring_values
+      - feature_extractors.symmetry_looking
+      - feature_extractors.time_reversal_asymmetry_statistic
+      - feature_extractors.var_gt_std
+      - feature_extractors.variation_coefficient
+
+  - title: Seasonality
+    desc: Calendar, holiday, and Fourier features.
+    contents:
+      - seasonality.add_calendar_effects
+      - seasonality.add_holiday_effects
+      - seasonality.add_fourier_terms
+      - seasonality.make_future_calendar_effects
+      - seasonality.make_future_holiday_effects
+      - offsets.freq_to_sp
+
+  - title: Cross-validation
+    desc: Time-series splitters for backtesting.
+    contents:
+      - cross_validation.train_test_split
+      - cross_validation.expanding_window_split
+      - cross_validation.sliding_window_split
+
+  - title: Metrics
+    desc: Point and probabilistic forecast metrics, scored in parallel.
+    contents:
+      - metrics.mae
+      - metrics.mape
+      - metrics.mase
+      - metrics.mse
+      - metrics.rmse
+      - metrics.rmsse
+      - metrics.smape
+      - metrics.smape_original
+      - metrics.overforecast
+      - metrics.underforecast
+      - metrics.crps
+      - metrics.interval_coverage
+      - metrics.winkler_score
+      - metrics.multi_objective.summarize_scores
+      - metrics.multi_objective.score_forecast
+      - metrics.multi_objective.score_backtest
+
+  - title: Conformal Prediction
+    desc: Prediction intervals from backtest residuals.
+    contents:
+      - conformal.conformalize
+      - conformal.enbpi
+
+  - title: Evaluation
+    desc: Residual diagnostics and forecast rankings.
+    contents:
+      - evaluation.acf
+      - evaluation.ljung_box_test
+      - evaluation.normality_test
+      - evaluation.rank_point_forecasts
+      - evaluation.rank_residuals
+      - evaluation.rank_fva
+
+  - title: Plotting
+    desc: Interactive Plotly charts. Requires the `plot` extra.
+    contents:
+      - plotting.plot_entities
+      - plotting.plot_panel
+      - plotting.plot_forecasts
+      - plotting.plot_backtests
+      - plotting.plot_residuals
+      - plotting.plot_comet
+      - plotting.plot_fva
