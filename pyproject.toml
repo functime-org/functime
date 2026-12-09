@@ -75,6 +75,7 @@ typing = [
   "pyrefly",
 ]
 doc = [
+  "great-docs>=0.18",
   "jupyterlab",
   "mkdocs",
   "mkdocs-jupyter",
