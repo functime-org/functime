@@ -80,12 +80,14 @@ just lint --fix
 
 ### Building the Documentation
 
-```bash
-# Install doc dependencies
-uv sync --group doc --locked
+The documentation site is built with [Great Docs](https://posit-dev.github.io/great-docs/), which the dev dependencies include, and rendered with [Quarto 2](https://github.com/quarto-dev/q2). Download a `q2` binary from the [Quarto 2 releases](https://github.com/quarto-dev/q2/releases) and put it on your `PATH`. The site's sources are in `docs/`, configured by `docs/great-docs.yml`.
 
-# Serve docs locally
-uv run mkdocs serve
+```bash
+# Build the site into docs/_site
+GREAT_DOCS_QUARTO=q2 uv run great-docs build
+
+# Serve the built site locally
+uv run great-docs preview
 ```
 
 ### Running Benchmarks
@@ -159,7 +161,6 @@ functime uses uv for dependency management:
 ## Need Help?
 
 - Check the [documentation](https://functime-org.github.io/functime)
-- Join our [Discord](https://discord.com/invite/JKMrZKjEwN)
 - Open an issue on GitHub
 
 ## Code of Conduct

@@ -1,6 +1,8 @@
-# Custom Forecasters and Transformers
+---
+title: Custom Forecasters and Transformers
+---
 
-This guide shows you how to use `functime`'s primitives to create new `forecasters` and `transformers`. If you would like to add your custom implementation into the `functime` library, please open up an [draft pull request on GitHub](https://github.com/functime-org/functime/pulls)! All contributions are welcome.
+This guide shows you how to use `functime`'s primitives to create new `forecasters` and `transformers`. If you would like to add your custom implementation into the `functime` library, please open up a [draft pull request on GitHub](https://github.com/functime-org/functime/pulls)! All contributions are welcome. The [contributing guide](../contributing.qmd) explains how to set up a development environment.
 
 ## Build your own `forecaster`
 
@@ -11,19 +13,25 @@ This guide shows you how to use `functime`'s primitives to create new `forecaste
 `functime` provides an easy-to-use and functional `@transformer` decorator to implement new `transformers`. Here is an example:
 
 ```python
+import polars as pl
+
+from functime.base import transformer
+
+
 @transformer
-def lag(lags: List[int]):
+def lag(lags: list[int]):
     """Applies lag transformation to a LazyFrame.
 
     Parameters
     ----------
-    lags : List[int]
+    lags : list[int]
         A list of lag values to apply.
     """
 
     def transform(X: pl.LazyFrame) -> pl.LazyFrame:
-        entity_col = X.columns[0]
-        time_col = X.columns[1]
+        X_columns = X.collect_schema().names()
+        entity_col = X_columns[0]
+        time_col = X_columns[1]
         max_lag = max(lags)
         lagged_series = [
             (
@@ -43,9 +51,7 @@ def lag(lags: List[int]):
                 pl.col(time_col).set_sorted(),
                 *lagged_series,
             )
-            .group_by(entity_col)
-            .agg(pl.all().slice(max_lag))
-            .explode(pl.all().exclude(entity_col))
+            .filter(pl.col(time_col).arg_sort().over(entity_col) >= max_lag)
         )
         artifacts = {"X_new": X_new}
         return artifacts
@@ -57,3 +63,6 @@ Key points to note:
 
 1. Specify all parameters in the outer function.
 2. Implement a curried `transform` function inside the outer function that returns a dictionary. This dictionary must contain `X_new` key mapped to the transformed DataFrame. Every `transform` function expects a panel DataFrame.
+3. To make the transformer invertible, return `(transform, invert)` instead of `transform`. The `invert` function takes the fitted `state` and a DataFrame `X` as keyword arguments, and the other entries in the `artifacts` dictionary are available as `state.artifacts`.
+
+Calling `lag(lags=[1, 2])` returns a [](`functime.base.Transformer`), which you can apply to a panel DataFrame with `.transform()` or pass to a forecaster's `target_transform` argument.

@@ -1440,7 +1440,7 @@ def range_count(
 
 def ratio_beyond_r_sigma(x: TIME_SERIES_T, ratio: float = 0.25) -> FLOAT_EXPR:
     """
-    Returns the ratio of values in the series that is beyond r*std from mean on both sides.
+    Returns the ratio of values in the series that is beyond `r * std` from mean on both sides.
 
     Parameters
     ----------
@@ -2609,7 +2609,7 @@ class FeatureExtractor:
 
     def ratio_beyond_r_sigma(self, ratio: float = 0.25) -> pl.Expr:
         """
-        Returns the ratio of values in the series that is beyond r*std from mean on both sides.
+        Returns the ratio of values in the series that is beyond `r * std` from mean on both sides.
 
         Parameters
         ----------

@@ -1,4 +1,6 @@
-## Seasonality and Holiday Effects
+---
+title: Seasonality and Holiday Effects
+---
 
 ## Modelling Seasonality
 
@@ -80,6 +82,8 @@ north_america_holidays = add_holiday_effects(country_codes=["US", "CA"], as_dumm
 X_new = X.pipe(north_america_holidays).collect()
 ```
 
-!!! tip "Custom Events"
+::: {.callout-tip title="Custom Events"}
 
-    If you have your own custom special events (e.g. special promotions), you can always create your own [dummy variables](https://otexts.com/fpp3/useful-predictors.html#dummy-variables) as Polars [boolean series](https://pola-rs.github.io/polars-book/user-guide/expressions/casting/#booleans).
+If you have your own custom special events (e.g. special promotions), you can always create your own [dummy variables](https://otexts.com/fpp3/useful-predictors.html#dummy-variables) as Polars [boolean series](https://pola-rs.github.io/polars-book/user-guide/expressions/casting/#booleans).
+
+:::

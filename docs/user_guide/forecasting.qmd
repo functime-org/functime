@@ -1,25 +1,23 @@
-# Global Forecasting Walkthrough
+---
+title: Global Forecasting Walkthrough
+---
 
 ## API Usage
 
-All individual forecasters (e.g. `lasso` / `xgboost`) have the same API. Use `**kwargs` to pass custom hyperparameters into the underlying regressor (e.g. sklearn's `LinearRegression` regressor in functime's `linear_model` forecaster). View [API reference](../api-reference/forecasting.md) for details and supported global forecasters.
+All individual forecasters (e.g. `lasso` / `xgboost`) have the same API. Use `**kwargs` to pass custom hyperparameters into the underlying regressor (e.g. sklearn's `LinearRegression` regressor in functime's `linear_model` forecaster). View the [API reference](../reference/index.qmd) for details and supported global forecasters.
 
 `functime` also has the following benchmark models implemented as pure Polars queries.
 
-!!! info "Benchmark Forecasters"
+::: {.callout-note title="Benchmark Forecasters"}
 
-    - `naive`: random walk forecaster
-    - `snaive`: seasonal naive forecaster
+- `naive`: random walk forecaster
+- `snaive`: seasonal naive forecaster
+
+:::
 
 ## Quickstart
 
-Want to go straight into code? Run through every forecasting example with the following script:
-
-??? tip "`quickstart.py`"
-
-    ```python
-    --8<-- "docs/code/quickstart.py"
-    ```
+Want to go straight into code? Run through every forecasting example with the [`quickstart.py`](https://github.com/functime-org/functime/blob/main/docs/code/quickstart.py) script.
 
 ## Prepare Data
 
@@ -48,19 +46,19 @@ y_train, y_test = train_test_split(test_size)(y)
 X_train, X_test = train_test_split(test_size)(X)
 ```
 
-!!! info "Supported Data Schemas"
+::: {.callout-note title="Supported Data Schemas"}
 
-    `X: polars.LazyFrame | polars.DataFrame` and `y: polars.LazyFrame | polars.DataFrame` must contain at least three columns.
-    The first column must represent the `entity` / `series_id` dimension.
-    The second column must represent the `time` dimension as an integer, `pl.Date`, or `pl.Datetime` series.
-    Remaining columns are considered as features.
+`X: polars.LazyFrame | polars.DataFrame` and `y: polars.LazyFrame | polars.DataFrame` must contain at least three columns.
+The first column must represent the `entity` / `series_id` dimension.
+The second column must represent the `time` dimension as an integer, `pl.Date`, or `pl.Datetime` series.
+Remaining columns are considered as features.
+
+:::
 
 ## Fit / Predict / Score
 
 `functime` forecasters expose sklearn-compatible `.fit` and `.predict` methods.
 `functime.metrics` contains a comprehensive range of scoring functions for both point and probabilistic forecasts.
-
-??? info "Supported Forecast Metrics"
 
 ```python
 from functime.forecasting import linear_model
@@ -77,47 +75,51 @@ y_pred = forecaster.predict(fh=3)
 scores = mase(y_true=y_test, y_pred=y_pred, y_train=y_train)
 ```
 
-!!! tip "functime ❤️ currying"
+::: {.callout-tip title="functime ❤️ currying"}
 
-    Every `transformer` and `splitter` are [curried functions](https://www.composingprograms.com/pages/16-higher-order-functions.html#currying).
+Every `transformer` and `splitter` are [curried functions](https://www.composingprograms.com/pages/16-higher-order-functions.html#currying).
 
-    ```python
-    from functime.preprocessing import boxcox, impute
+```python
+from functime.preprocessing import boxcox, impute
 
-    # Use df.pipe to chain operations together
-    X_splits: pl.LazyFrame = (
-        X.pipe(boxcox(method="mle"))
-        .pipe(impute(method="linear"))
-    )
-    # Call .collect to execute query
-    X_new = X_splits.collect()
-    ```
+# Use df.pipe to chain operations together
+X_splits: pl.LazyFrame = (
+    X.pipe(boxcox(method="mle"))
+    .pipe(impute(method="linear"))
+)
+# Call .collect to execute query
+X_new = X_splits.collect()
+```
 
-    You can also use any `forecaster` as a curried function to run fit-predict in a single line of code.
+You can also use any `forecaster` as a curried function to run fit-predict in a single line of code.
 
-    ```python
-    from functime.forecasting import linear_model
+```python
+from functime.forecasting import linear_model
 
-    y_pred = linear_model(lags=24, freq="1mo")(
-        y=y_train,
-        fh=28,
-        X=X_train,
-        X_future=X_test
-    )
-    ```
+y_pred = linear_model(lags=24, freq="1mo")(
+    y=y_train,
+    fh=28,
+    X=X_train,
+    X_future=X_test
+)
+```
 
-!!! warning "functime is lazy"
+:::
 
-    `transformers` and `splitters` in `cross_validation`, `feature_extraction`, and `preprocessing` are lazy.
-    These callables return `LazyFrames`, which represents a Lazy computation graph/query against the input `DataFrame` / `LazyFrame`.
-    **No computation is run until the `collect()` method is called on the `LazyFrame`.**
+::: {.callout-warning title="functime is lazy"}
 
-    `X` and `y` should be preprocessed lazily for optimal performance.
-    Lazy evaluation allows `polars` to optimize all operations on the input `DataFrame` / `LazyFrame` at once.
-    Lazy preprocessing in `functime` allows for more efficient `group_by` operations.
+`transformers` and `splitters` in `cross_validation`, `feature_extraction`, and `preprocessing` are lazy.
+These callables return `LazyFrames`, which represents a Lazy computation graph/query against the input `DataFrame` / `LazyFrame`.
+**No computation is run until the `collect()` method is called on the `LazyFrame`.**
 
-    With lazy transforms, operations series-by-series (e.g. `boxcox`, `impute`, `diff`) are chained in parallel: `group_by` is only called once.
-    By contrast, with eager transforms, operations series-by-series is called in sequence: `group_by-aggregate` is called per transform.
+`X` and `y` should be preprocessed lazily for optimal performance.
+Lazy evaluation allows `polars` to optimize all operations on the input `DataFrame` / `LazyFrame` at once.
+Lazy preprocessing in `functime` allows for more efficient `group_by` operations.
+
+With lazy transforms, operations series-by-series (e.g. `boxcox`, `impute`, `diff`) are chained in parallel: `group_by` is only called once.
+By contrast, with eager transforms, operations series-by-series is called in sequence: `group_by-aggregate` is called per transform.
+
+:::
 
 ## Global Forecasting
 
@@ -125,19 +127,20 @@ Every `forecaster` exposes a scikit-learn `fit` and `predict` API.
 The `fit` method takes `y` and `X` (optional).
 The `predict` method takes the forecast horizon `fh: int`, frequency alias `freq: str`, and `X` (optional).
 
-!!! info "Supported Frequency Aliases"
+::: {.callout-note title="Supported Frequency Aliases"}
 
-    - 1s (1 second)
-    - 1m (1 minute)
-    - 30m (30 minute)
-    - 1h (1 hour)
-    - 1d (1 day)
-    - 1w (1 week)
-    - 1mo (1 calendar month)
-    - 3mo (1 calendar quarter)
-    - 1y (1 calendar year)
-    - 1i (1 index count)
+- 1s (1 second)
+- 1m (1 minute)
+- 30m (30 minute)
+- 1h (1 hour)
+- 1d (1 day)
+- 1w (1 week)
+- 1mo (1 calendar month)
+- 3mo (1 calendar quarter)
+- 1y (1 calendar year)
+- 1i (1 index count)
 
+:::
 
 ```python
 from functime.forecasting import linear_model
@@ -154,37 +157,41 @@ y_pred = forecaster.predict(fh=3)
 scores = mase(y_true=y_test, y_pred=y_pred, y_train=y_train)
 ```
 
-!!! question "Global vs Local Forecasting"
+::: {.callout-note title="Global vs Local Forecasting"}
 
-    **`functime` only supports global forecasters.**
-    Global forecasters fit and predict a collection of time series using a single model.
-    Local forecasters (e.g. ARIMA, ETS, Theta) fit and predict one series per model.
-    Example collections of time series, which are also known as panel data, include:
+**`functime` only supports global forecasters.**
+Global forecasters fit and predict a collection of time series using a single model.
+Local forecasters (e.g. ARIMA, ETS, Theta) fit and predict one series per model.
+Example collections of time series, which are also known as panel data, include:
 
-    - Sales across product in a retail store
-    - Churn rates across customer segments
-    - Sensor data across devices in a factory
-    - Delivery times across trucks in a logistics fleet
+- Sales across product in a retail store
+- Churn rates across customer segments
+- Sensor data across devices in a factory
+- Delivery times across trucks in a logistics fleet
 
-    Global forecasters, trained on a collection of similar time series, consistently outperform local forecasters.[^1]
-    Most notably, all top 50 competitors in the M5 Forecasting Competition used a global LightGBM forecasting model.[^2]
+Global forecasters, trained on a collection of similar time series, consistently outperform local forecasters.[^1]
+Most notably, all top 50 competitors in the M5 Forecasting Competition used a global LightGBM forecasting model.[^2]
 
-    [^1]: Montero-Manso, P., & Hyndman, R. J. (2021). Principles and algorithms for forecasting groups of time series: Locality and globality. International Journal of Forecasting, 37(4), 1632-1653.
+:::
 
-    [^2]: Makridakis, S., Spiliotis, E., & Assimakopoulos, V. (2022). M5 accuracy competition: Results, findings, and conclusions. International Journal of Forecasting.
+[^1]: Montero-Manso, P., & Hyndman, R. J. (2021). Principles and algorithms for forecasting groups of time series: Locality and globality. International Journal of Forecasting, 37(4), 1632-1653.
 
-!!! tip "Save 100x in Cloud spend"
+[^2]: Makridakis, S., Spiliotis, E., & Assimakopoulos, V. (2022). M5 accuracy competition: Results, findings, and conclusions. International Journal of Forecasting.
 
-    Local forecasting is expensive and slow.
-    To productionize forecasts at scale (>1,000 series), local models have no choice but distributed computing.
-    Every fit-predict call per local model per series are executed in parallel across the distributed cluster.
-    Running a distributed cluster, however, is a significant cost and time sink for any data team.
+::: {.callout-tip title="Save 100x in Cloud spend"}
 
-    **`functime` believes that the vast majority of businesses do not need distributed computing to produce high-quality forecasts**.
-    Every `forecaster`, `transformer`, `splitter`, and `metric` in `functime` operates globally across collections of time series.
-    We rewrote every time series operation in `polars` for blazing fast multi-threaded parallelism.
+Local forecasting is expensive and slow.
+To productionize forecasts at scale (>1,000 series), local models have no choice but distributed computing.
+Every fit-predict call per local model per series are executed in parallel across the distributed cluster.
+Running a distributed cluster, however, is a significant cost and time sink for any data team.
 
-    If you are working at a reasonable-scale company, you most likely don't need Databricks to scale your forecasts. Use `functime`.
+**`functime` believes that the vast majority of businesses do not need distributed computing to produce high-quality forecasts**.
+Every `forecaster`, `transformer`, `splitter`, and `metric` in `functime` operates globally across collections of time series.
+We rewrote every time series operation in `polars` for blazing fast multi-threaded parallelism.
+
+If you are working at a reasonable-scale company, you most likely don't need Databricks to scale your forecasts. Use `functime`.
+
+:::
 
 ## Benchmark Forecasters
 
@@ -213,33 +220,34 @@ forecaster.fit(y=y_train, X=X_train)
 y_pred = forecaster.predict(fh=3, X=X_test)
 ```
 
-!!! tip "Naive Forecasting"
+::: {.callout-tip title="Naive Forecasting"}
 
-    It is best practice to run naive forecasts (random walk, seasonal naive) as benchmarks.
-    These simple forecasting methods can be remarkably difficult to beat![^3]
+It is best practice to run naive forecasts (random walk, seasonal naive) as benchmarks.
+These simple forecasting methods can be remarkably difficult to beat![^3]
 
-    ```python
-    from functime.forecasting import naive, snaive
+```python
+from functime.forecasting import naive, snaive
 
-    # Random walk model
-    y_pred_naive = naive(freq="1mo")(y=y_train, fh=3)
+# Random walk model
+y_pred_naive = naive(freq="1mo")(y=y_train, fh=3)
 
-    # Seasonal naive model
-    y_pred_snaive = snaive(freq="1mo", sp=12)(y=y_train, fh=3)
-    ```
+# Seasonal naive model
+y_pred_snaive = snaive(freq="1mo", sp=12)(y=y_train, fh=3)
+```
 
-    [^3]: https://otexts.com/fpp3/simple-methods.html
+:::
 
+[^3]: <https://otexts.com/fpp3/simple-methods.html>
 
 ## Transformations / Preprocessing
 
 Every forecaster has two optional parameters `target_transform` and `feature_transform`, which can take a single `functime` transformer (e.g. `diff(order=1, fill_strategy="backward")`, `detrend(method="linear")`) or a list of transformers!
 
-  - `target_transform` applies a transformation on `y` before fit and predict. An inverse transformation is then applied after predict to return the final forecast.
-  - `feature_transform` applies a transformation on `X` before fit and predict.
+- `target_transform` applies a transformation on `y` before fit and predict. An inverse transformation is then applied after predict to return the final forecast.
+- `feature_transform` applies a transformation on `X` before fit and predict.
 
 We recommend using `target_transform` and `feature_transform` to avoid common pitfalls such as inconsistent feature engineering and data leakage.
-Check out the API reference for [preprocessing](../api-reference/preprocessing.md) and [feature_extraction](../api-reference/feature-extractors.md) for a list of supported transformations.
+Check out the [API reference](../reference/index.qmd) for preprocessing and feature extraction for a list of supported transformations.
 
 ### Target Transform
 
@@ -332,6 +340,7 @@ y_pred_dir = recursive_model(y_train, fh)
 ensemble_forecaster = linear_model(strategy="ensemble", max_horizons=max_horizons, freq="1mo")
 y_pred_ens = ensemble_model(y=y_train, fh=3)
 ```
+
 where `max_horizons` is the number of models specific to each forecast horizon.
 For example, if `max_horizons = 12`, then twelve forecasters are fitted in total: the 1-step ahead forecast, the 2-steps ahead forecast, the 3-steps ahead forecast, ..., and the final 12-steps ahead forecast.
 
@@ -352,43 +361,45 @@ y_pred = censored_model(lags=3, threshold=0.0, freq="1d")(
 )
 ```
 
-!!! tip "Custom Classfier and Regressors"
+::: {.callout-tip title="Custom Classfier and Regressors"}
 
-    By default, `censored_model` uses sklearn's `HistGradientBoostingClassifier` and `HistGradientBoostingRegressor`.
-    To use your own classifier and regressor, implement a function that takes `X` and `y` numpy arrays and returns a fitted sklearn-compatible classifier and regressor.
+By default, `censored_model` uses sklearn's `HistGradientBoostingClassifier` and `HistGradientBoostingRegressor`.
+To use your own classifier and regressor, implement a function that takes `X` and `y` numpy arrays and returns a fitted sklearn-compatible classifier and regressor.
 
-    ```python
-    from sklearn.neural_network import MLPRegressor
-    from sklearn.ensemble import RandomForestClassifier
+```python
+from sklearn.neural_network import MLPRegressor
+from sklearn.ensemble import RandomForestClassifier
 
-    def regress(X: np.ndarray, y: np.ndarray):
-        regressor = MLPRegressor()
-        regressor.fit(X=X, y=y)
-        return regressor
-
-
-    def classify(X: np.ndarray, y: np.ndarray):
-        classifier = RandomForestClassifier()
-        classifier.fit(X=X, y=y))
-        return classifier
+def regress(X: np.ndarray, y: np.ndarray):
+    regressor = MLPRegressor()
+    regressor.fit(X=X, y=y)
+    return regressor
 
 
-    # Censored model with custom classifier and regressor
-    forecaster = censored_model(
-        lags=3,
-        threshold=0.0,
-        freq="1d",
-        classify=classify,
-        regress=regress
-    )
-    y_pred = forecaster(y=y_train, X=X_train, fh=fh, X_future=X_test)
-    ```
+def classify(X: np.ndarray, y: np.ndarray):
+    classifier = RandomForestClassifier()
+    classifier.fit(X=X, y=y))
+    return classifier
+
+
+# Censored model with custom classifier and regressor
+forecaster = censored_model(
+    lags=3,
+    threshold=0.0,
+    freq="1d",
+    classify=classify,
+    regress=regress
+)
+y_pred = forecaster(y=y_train, X=X_train, fh=fh, X_future=X_test)
+```
+
+:::
 
 ## Backtesting
 
 Every `forecaster` has a `backtest` method.
-`functime` supports both [`expanding_window_split`](../api-reference/cross-validation.md#functime.cross_validation.expanding_window_split)
-and [`sliding_window_split`](../api-reference/cross-validation.md#functime.cross_validation.sliding_window_split) for backtesting and cross-validation.
+`functime` supports both [`expanding_window_split`](`functime.cross_validation.expanding_window_split`)
+and [`sliding_window_split`](`functime.cross_validation.sliding_window_split`) for backtesting and cross-validation.
 
 ```python
 from functime.forecasting import linear_model
