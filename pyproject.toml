@@ -75,7 +75,8 @@ typing = [
   "pyrefly",
 ]
 doc = [
-  "great-docs>=0.18",
+  # From main until a release supports Quarto 2 (`GREAT_DOCS_QUARTO=q2`)
+  "great-docs @ git+https://github.com/posit-dev/great-docs.git@main",
   "jupyterlab",
   "mkdocs",
   "mkdocs-jupyter",
