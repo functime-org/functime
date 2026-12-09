@@ -19,6 +19,21 @@ logo:
   dark: assets/logo.png
   show_title: true
 
+announcement:
+  content: 🚀 Join our Discord for more time-series ML tips and help!
+  url: https://discord.com/invite/JKMrZKjEwN
+
+include_in_header:
+  # Google Analytics
+  - |
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-CYGTL9FJ4R"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-CYGTL9FJ4R');
+    </script>
+
 authors:
   - name: Luca Baggi
     role: Maintainer
